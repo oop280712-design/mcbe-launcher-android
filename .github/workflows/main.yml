@@ -1,0 +1,439 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate project
+        run: |
+          mkdir -p app/src/main/java/com/mcbe/launcher
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "MCBELauncher"
+          include(":app")
+          EOF
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+            id("com.android.application") version "8.5.2" apply false
+            id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+            id("com.android.application")
+            id("org.jetbrains.kotlin.android")
+          }
+          android {
+            namespace = "com.mcbe.launcher"
+            compileSdk = 34
+            defaultConfig {
+              applicationId = "com.mcbe.launcher"
+              minSdk = 24
+              targetSdk = 34
+              versionCode = 3
+              versionName = "1.2.0"
+            }
+            compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+            }
+            kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+            implementation("androidx.appcompat:appcompat:1.7.0")
+          }
+          EOF
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+            <queries><package android:name="com.mojang.minecraftpe" /></queries>
+            <application
+              android:label="MCBE Launcher"
+              android:theme="@style/Theme.AppCompat.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat << 'EOF' > app/src/main/java/com/mcbe/launcher/MainActivity.kt
+          package com.mcbe.launcher
+
+          import android.app.AlertDialog
+          import android.content.Intent
+          import android.content.pm.PackageInfo
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.OpenableColumns
+          import android.provider.Settings
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+
+          class MainActivity : AppCompatActivity() {
+            private val pkg = "com.mojang.minecraftpe"
+            private val latestTarget = "26.70"
+            private val prefs by lazy { getSharedPreferences("mcbe_launcher_prefs", MODE_PRIVATE) }
+
+            private lateinit var onboardingBox: LinearLayout
+            private lateinit var mainBox: LinearLayout
+            private lateinit var customBox: LinearLayout
+            private lateinit var tvAccount: TextView
+            private lateinit var tvStatus: TextView
+            private lateinit var tvVersion: TextView
+            private lateinit var btnPlay: Button
+            private lateinit var btnAddon: Button
+
+            private val pickApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+              if (uri != null) installApkUri(uri)
+            }
+
+            private val pickAddon = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+              if (uri != null) importAddonUri(uri)
+            }
+
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#121417")) }
+              val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(56, 72, 56, 56)
+              }
+              scroll.addView(root)
+
+              val title = TextView(this).apply {
+                text = "MCBE Launcher"
+                textSize = 26f
+                setTextColor(Color.WHITE)
+                setTypeface(null, Typeface.BOLD)
+              }
+              val sub = TextView(this).apply {
+                text = "Minecraft Bedrock Edition • ปี 2026 (v$latestTarget)"
+                textSize = 14f
+                setTextColor(Color.parseColor("#B0B8C4"))
+                setPadding(0, 6, 0, 28)
+              }
+              root.addView(title)
+              root.addView(sub)
+
+              // Onboarding / Create Account screen
+              onboardingBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#1E2228"))
+                setPadding(36, 36, 36, 36)
+              }
+              val obTitle = TextView(this).apply {
+                text = "สร้าง Account เพื่อเริ่มใช้งาน"
+                textSize = 20f
+                setTextColor(Color.WHITE)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 12)
+              }
+              val obInput = EditText(this).apply {
+                hint = "ตั้งชื่อ Account (เช่น SteveTH)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#7A828E"))
+                setBackgroundColor(Color.parseColor("#121417"))
+                setPadding(24, 24, 24, 24)
+              }
+              val obBtn = makeBtn("สร้าง Account และเข้าสู่ Launcher", "#3B8526") {
+                val name = obInput.text.toString().trim()
+                if (name.isEmpty()) {
+                  Toast.makeText(this, "กรุณาพิมพ์ชื่อ Account ก่อน", Toast.LENGTH_SHORT).show()
+                } else {
+                  saveAccount(name)
+                  obInput.text.clear()
+                  refreshAll()
+                }
+              }
+              onboardingBox.addView(obTitle)
+              onboardingBox.addView(obInput, lpBottom(24))
+              onboardingBox.addView(obBtn, lpBottom(0))
+              root.addView(onboardingBox, lpBottom(24))
+
+              // Main Launcher screen
+              mainBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              tvAccount = TextView(this).apply {
+                textSize = 16f
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setBackgroundColor(Color.parseColor("#1E2228"))
+                setPadding(28, 24, 28, 24)
+              }
+              val btnSwitchAcc = makeBtn("สร้าง / เปลี่ยน Account", "#2B313B") { showAccountDialog() }
+              tvStatus = TextView(this).apply {
+                textSize = 19f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 12, 0, 0)
+              }
+              tvVersion = TextView(this).apply {
+                textSize = 14f
+                setTextColor(Color.parseColor("#B0B8C4"))
+                setPadding(0, 8, 0, 20)
+              }
+              btnPlay = makeBtn("PLAY MINECRAFT", "#3B8526") { launchGame() }
+              btnAddon = makeBtn("Add-on (ลงแอดออนเข้าเกม)", "#2563EB") { pickAddon.launch(arrayOf("*/*")) }
+              val btnApk = makeBtn("ลงไฟล์ .APK (เลือกไฟล์เกมจากเครื่อง)", "#1E2228") {
+                pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+              }
+              val btnAddCustom = makeBtn("+ สร้างปุ่มลัดใน Launcher", "#1E2228") { showCreateButtonDialog() }
+              customBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val btnRefresh = makeBtn("รีเฟรชสถานะ", "#1E2228") { refreshAll() }
+
+              listOf(
+                tvAccount, btnSwitchAcc, tvStatus, tvVersion,
+                btnPlay, btnAddon, btnApk, btnAddCustom, customBox, btnRefresh
+              ).forEach { mainBox.addView(it, lpBottom(18)) }
+
+              root.addView(mainBox)
+              setContentView(scroll)
+              refreshAll()
+            }
+
+            private fun lpBottom(dp: Int) =
+              LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp
+              }
+
+            private fun makeBtn(label: String, hex: String, onClick: () -> Unit): Button =
+              Button(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor(hex))
+                setPadding(28, 26, 28, 26)
+                isAllCaps = false
+                setOnClickListener { onClick() }
+              }
+
+            override fun onResume() {
+              super.onResume()
+              refreshAll()
+            }
+
+            private fun saveAccount(name: String) {
+              val saved = prefs.getStringSet("accounts", emptySet())?.toMutableSet() ?: mutableSetOf()
+              saved.add(name)
+              prefs.edit().putStringSet("accounts", saved).putString("active_account", name).apply()
+            }
+
+            private fun refreshAll() {
+              val active = prefs.getString("active_account", null)
+              if (active.isNullOrBlank()) {
+                onboardingBox.visibility = View.VISIBLE
+                mainBox.visibility = View.GONE
+                return
+              }
+              onboardingBox.visibility = View.GONE
+              mainBox.visibility = View.VISIBLE
+              tvAccount.text = "Account: $active"
+
+              val info = getPkgInfo()
+              if (info != null) {
+                val ver = info.versionName ?: latestTarget
+                tvStatus.text = "พร้อมเข้าเล่น Minecraft (v$ver)"
+                tvStatus.setTextColor(Color.parseColor("#52A535"))
+                tvVersion.text = "เวอร์ชันที่ติดตั้ง: $ver • เวอร์ชันล่าสุดปี 2026: $latestTarget"
+                btnPlay.isEnabled = true
+                btnPlay.text = "PLAY v$ver"
+                btnAddon.isEnabled = true
+              } else {
+                tvStatus.text = "ยังไม่ได้ติดตั้งตัวเกม"
+                tvStatus.setTextColor(Color.parseColor("#EF5350"))
+                tvVersion.text = "กดปุ่ม "ลงไฟล์ .APK" ด้านล่างเพื่อเลือกไฟล์ตัวเกมมาติดตั้ง"
+                btnPlay.isEnabled = false
+                btnPlay.text = "กรุณาลงไฟล์ .APK ตัวเกมก่อน"
+                btnAddon.isEnabled = false
+              }
+              renderCustomButtons()
+            }
+
+            private fun renderCustomButtons() {
+              customBox.removeAllViews()
+              val items = prefs.getStringSet("custom_buttons", emptySet())?.toList()?.sorted() ?: emptyList()
+              items.forEach { entry ->
+                val parts = entry.split("|", limit = 2)
+                if (parts.size == 2) {
+                  val label = parts[0]
+                  val action = parts[1]
+                  val b = makeBtn(label, "#2D3748") {
+                    when (action) {
+                      "PLAY" -> launchGame()
+                      "ADDON" -> pickAddon.launch(arrayOf("*/*"))
+                      "APK" -> pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+                      "INFO" -> runCatching {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                      }
+                    }
+                  }
+                  b.setOnLongClickListener {
+                    AlertDialog.Builder(this)
+                      .setTitle("ลบปุ่ม "$label"?")
+                      .setPositiveButton("ลบ") { _, _ ->
+                        val next = items.toMutableSet().apply { remove(entry) }
+                        prefs.edit().putStringSet("custom_buttons", next).apply()
+                        renderCustomButtons()
+                      }
+                      .setNegativeButton("ยกเลิก", null)
+                      .show()
+                    true
+                  }
+                  customBox.addView(b, lpBottom(14))
+                }
+              }
+            }
+
+            private fun showCreateButtonDialog() {
+              val input = EditText(this).apply { hint = "ตั้งชื่อปุ่ม (เช่น เข้าเล่นด่วน)" }
+              val actions = arrayOf("เปิดเกม (PLAY)", "ลง Add-on", "ลงไฟล์ .APK", "ตั้งค่าแอปเกม")
+              val codes = arrayOf("PLAY", "ADDON", "APK", "INFO")
+              var selected = 0
+              AlertDialog.Builder(this)
+                .setTitle("สร้างปุ่มลัดใหม่")
+                .setView(input)
+                .setSingleChoiceItems(actions, 0) { _, which -> selected = which }
+                .setPositiveButton("สร้างปุ่ม") { _, _ ->
+                  val label = input.text.toString().trim()
+                  if (label.isNotEmpty()) {
+                    val saved = prefs.getStringSet("custom_buttons", emptySet())?.toMutableSet() ?: mutableSetOf()
+                    saved.add("$label|${codes[selected]}")
+                    prefs.edit().putStringSet("custom_buttons", saved).apply()
+                    renderCustomButtons()
+                  }
+                }
+                .setNegativeButton("ยกเลิก", null)
+                .show()
+            }
+
+            private fun showAccountDialog() {
+              val saved = prefs.getStringSet("accounts", emptySet())?.toList()?.sorted() ?: emptyList()
+              val input = EditText(this).apply { hint = "ชื่อ Account ใหม่" }
+              AlertDialog.Builder(this)
+                .setTitle("สร้าง / เปลี่ยน Account")
+                .setView(input)
+                .setPositiveButton("สร้างและใช้งาน") { _, _ ->
+                  val name = input.text.toString().trim()
+                  if (name.isNotEmpty()) {
+                    saveAccount(name)
+                    refreshAll()
+                  }
+                }
+                .setNeutralButton("เลือก Account เดิม") { _, _ ->
+                  if (saved.isNotEmpty()) {
+                    AlertDialog.Builder(this)
+                      .setTitle("เลือก Account")
+                      .setItems(saved.toTypedArray()) { _, which ->
+                        prefs.edit().putString("active_account", saved[which]).apply()
+                        refreshAll()
+                      }.show()
+                  }
+                }
+                .setNegativeButton("ยกเลิก", null)
+                .show()
+            }
+
+            private fun getPkgInfo(): PackageInfo? = try {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+              else @Suppress("DEPRECATION") packageManager.getPackageInfo(pkg, 0)
+            } catch (_: Exception) { null }
+
+            private fun installApkUri(uri: Uri) {
+              val name = getFileName(uri)
+              if (!name.endsWith(".apk", ignoreCase = true)) {
+                Toast.makeText(this, "กรุณาเลือกไฟล์ .apk เท่านั้น", Toast.LENGTH_SHORT).show()
+                return
+              }
+              val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, "เปิดติดตั้งไม่สำเร็จ กรุณาติดตั้งผ่านตัวจัดการไฟล์ของเครื่อง", Toast.LENGTH_LONG).show()
+              }
+            }
+
+            private fun importAddonUri(uri: Uri) {
+              val name = getFileName(uri).lowercase()
+              val allowed = listOf(".mcpack", ".mcaddon", ".mcworld", ".mctemplate")
+              if (allowed.none { name.endsWith(it) }) {
+                Toast.makeText(this, "รองรับไฟล์ .mcpack, .mcaddon, .mcworld, .mctemplate", Toast.LENGTH_LONG).show()
+                return
+              }
+              val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/octet-stream")
+                setPackage(pkg)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              runCatching { startActivity(intent) }.onFailure {
+                val fallback = Intent(Intent.ACTION_VIEW).apply {
+                  setDataAndType(uri, "*/*")
+                  addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(fallback) }.onFailure {
+                  Toast.makeText(this, "ไม่สามารถส่งไฟล์เข้า Minecraft ได้", Toast.LENGTH_SHORT).show()
+                }
+              }
+            }
+
+            private fun getFileName(uri: Uri): String {
+              contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) return c.getString(idx) ?: ""
+              }
+              return uri.lastPathSegment ?: ""
+            }
+
+            private fun launchGame() {
+              val intent = packageManager.getLaunchIntentForPackage(pkg)
+              if (intent != null) startActivity(intent)
+              else Toast.makeText(this, "ยังไม่ได้ติดตั้งตัวเกม", Toast.LENGTH_SHORT).show()
+            }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcbe-launcher-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
