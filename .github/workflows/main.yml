@@ -265,7 +265,7 @@ jobs:
               } else {
                 tvStatus.text = "ยังไม่ได้ติดตั้งตัวเกม"
                 tvStatus.setTextColor(Color.parseColor("#EF5350"))
-                tvVersion.text = "กดปุ่ม "ลงไฟล์ .APK" ด้านล่างเพื่อเลือกไฟล์ตัวเกมมาติดตั้ง"
+                tvVersion.text = "กดปุ่ม \"ลงไฟล์ .APK\" ด้านล่างเพื่อเลือกไฟล์ตัวเกมมาติดตั้ง"
                 btnPlay.isEnabled = false
                 btnPlay.text = "กรุณาลงไฟล์ .APK ตัวเกมก่อน"
                 btnAddon.isEnabled = false
@@ -293,7 +293,7 @@ jobs:
                   }
                   b.setOnLongClickListener {
                     AlertDialog.Builder(this)
-                      .setTitle("ลบปุ่ม "$label"?")
+                      .setTitle("ลบปุ่ม \"$label\"?")
                       .setPositiveButton("ลบ") { _, _ ->
                         val next = items.toMutableSet().apply { remove(entry) }
                         prefs.edit().putStringSet("custom_buttons", next).apply()
