@@ -43,8 +43,8 @@ jobs:
               applicationId = "com.mcbe.launcher"
               minSdk = 24
               targetSdk = 34
-              versionCode = 3
-              versionName = "1.2.0"
+              versionCode = 5
+              versionName = "1.4.0"
             }
             compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
@@ -82,16 +82,20 @@ jobs:
           import android.content.pm.PackageManager
           import android.graphics.Color
           import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Build
           import android.os.Bundle
           import android.provider.OpenableColumns
           import android.provider.Settings
+          import android.view.Gravity
           import android.view.View
           import android.widget.Button
           import android.widget.EditText
+          import android.widget.HorizontalScrollView
           import android.widget.LinearLayout
           import android.widget.ScrollView
+          import android.widget.Switch
           import android.widget.TextView
           import android.widget.Toast
           import androidx.activity.result.contract.ActivityResultContracts
@@ -100,57 +104,78 @@ jobs:
           class MainActivity : AppCompatActivity() {
             private val pkg = "com.mojang.minecraftpe"
             private val latestTarget = "26.70"
-            private val prefs by lazy { getSharedPreferences("mcbe_launcher_prefs", MODE_PRIVATE) }
+            private val prefs by lazy { getSharedPreferences("levi_full_prefs", MODE_PRIVATE) }
 
             private lateinit var onboardingBox: LinearLayout
-            private lateinit var mainBox: LinearLayout
+            private lateinit var navScroll: HorizontalScrollView
+            private lateinit var pageHome: LinearLayout
+            private lateinit var pageVersions: LinearLayout
+            private lateinit var pageContent: LinearLayout
+            private lateinit var pageAccounts: LinearLayout
+            private lateinit var pageSettings: LinearLayout
+
             private lateinit var customBox: LinearLayout
-            private lateinit var tvAccount: TextView
-            private lateinit var tvStatus: TextView
-            private lateinit var tvVersion: TextView
-            private lateinit var btnPlay: Button
-            private lateinit var btnAddon: Button
+            private lateinit var accountListBox: LinearLayout
+            private lateinit var versionListBox: LinearLayout
+
+            private lateinit var tvHomeAccount: TextView
+            private lateinit var tvStatusBadge: TextView
+            private lateinit var tvVersionInfo: TextView
+            private lateinit var tvSysInfo: TextView
+            private lateinit var btnLaunch: Button
+            private lateinit var swAutoClose: Switch
+
+            private val tabButtons = mutableListOf<Button>()
+            private val pages = mutableListOf<LinearLayout>()
+            private var currentTab = 0
 
             private val pickApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
               if (uri != null) installApkUri(uri)
             }
-
             private val pickAddon = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
               if (uri != null) importAddonUri(uri)
             }
 
             override fun onCreate(savedInstanceState: Bundle?) {
               super.onCreate(savedInstanceState)
-              val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#121417")) }
+              val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#0D0F14")) }
               val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(56, 72, 56, 56)
+                setPadding(40, 52, 40, 48)
               }
               scroll.addView(root)
 
-              val title = TextView(this).apply {
+              // Header
+              val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(6, 0, 6, 20)
+              }
+              val brand = TextView(this).apply {
                 text = "MCBE Launcher"
-                textSize = 26f
+                textSize = 22f
                 setTextColor(Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
               }
-              val sub = TextView(this).apply {
-                text = "Minecraft Bedrock Edition • ปี 2026 (v$latestTarget)"
-                textSize = 14f
-                setTextColor(Color.parseColor("#B0B8C4"))
-                setPadding(0, 6, 0, 28)
+              val verPill = TextView(this).apply {
+                text = "v$latestTarget"
+                textSize = 12f
+                setTextColor(Color.parseColor("#4ADE80"))
+                background = roundedBg("#16291D", 20f)
+                setPadding(22, 8, 22, 8)
               }
-              root.addView(title)
-              root.addView(sub)
+              header.addView(brand, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+              header.addView(verPill)
+              root.addView(header)
 
-              // Onboarding / Create Account screen
+              // Onboarding Card
               onboardingBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#1E2228"))
+                background = roundedBg("#161922", 24f)
                 setPadding(36, 36, 36, 36)
               }
               val obTitle = TextView(this).apply {
-                text = "สร้าง Account เพื่อเริ่มใช้งาน"
+                text = "สร้าง Account ก่อนเริ่มใช้งาน"
                 textSize = 20f
                 setTextColor(Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
@@ -159,14 +184,14 @@ jobs:
               val obInput = EditText(this).apply {
                 hint = "ตั้งชื่อ Account (เช่น SteveTH)"
                 setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#7A828E"))
-                setBackgroundColor(Color.parseColor("#121417"))
+                setHintTextColor(Color.parseColor("#6B7280"))
+                background = roundedBg("#0D0F14", 16f)
                 setPadding(24, 24, 24, 24)
               }
-              val obBtn = makeBtn("สร้าง Account และเข้าสู่ Launcher", "#3B8526") {
+              val obBtn = makeBtn("สร้าง Account และเข้า Launcher", "#22C55E") {
                 val name = obInput.text.toString().trim()
                 if (name.isEmpty()) {
-                  Toast.makeText(this, "กรุณาพิมพ์ชื่อ Account ก่อน", Toast.LENGTH_SHORT).show()
+                  Toast.makeText(this, "กรุณาพิมพ์ชื่อ Account", Toast.LENGTH_SHORT).show()
                 } else {
                   saveAccount(name)
                   obInput.text.clear()
@@ -174,46 +199,188 @@ jobs:
                 }
               }
               onboardingBox.addView(obTitle)
-              onboardingBox.addView(obInput, lpBottom(24))
-              onboardingBox.addView(obBtn, lpBottom(0))
-              root.addView(onboardingBox, lpBottom(24))
+              onboardingBox.addView(obInput, lpBottom(20))
+              onboardingBox.addView(obBtn)
+              root.addView(onboardingBox, lpBottom(20))
 
-              // Main Launcher screen
-              mainBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-              tvAccount = TextView(this).apply {
-                textSize = 16f
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setBackgroundColor(Color.parseColor("#1E2228"))
-                setPadding(28, 24, 28, 24)
+              // Centered Top Navigation Bar (LeviLauncher 5-tab layout)
+              navScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                background = roundedBg("#161922", 20f)
+                setPadding(10, 10, 10, 10)
               }
-              val btnSwitchAcc = makeBtn("สร้าง / เปลี่ยน Account", "#2B313B") { showAccountDialog() }
-              tvStatus = TextView(this).apply {
-                textSize = 19f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, 12, 0, 0)
+              val navRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+              listOf("Home", "Versions", "Content", "Accounts", "Settings").forEachIndexed { idx, label ->
+                val tb = Button(this).apply {
+                  text = label
+                  setTextColor(Color.WHITE)
+                  textSize = 13f
+                  isAllCaps = false
+                  background = roundedBg("#161922", 14f)
+                  setPadding(28, 16, 28, 16)
+                  setOnClickListener { switchTab(idx) }
+                }
+                tabButtons.add(tb)
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                  marginEnd = 8
+                }
+                navRow.addView(tb, lp)
               }
-              tvVersion = TextView(this).apply {
+              navScroll.addView(navRow)
+              root.addView(navScroll, lpBottom(22))
+
+              // TAB 0: HOME
+              pageHome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val heroCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg("#161922", 24f)
+                setPadding(32, 32, 32, 32)
+              }
+              tvHomeAccount = TextView(this).apply {
                 textSize = 14f
-                setTextColor(Color.parseColor("#B0B8C4"))
-                setPadding(0, 8, 0, 20)
+                setTextColor(Color.parseColor("#9CA3AF"))
+                setPadding(0, 0, 0, 10)
               }
-              btnPlay = makeBtn("PLAY MINECRAFT", "#3B8526") { launchGame() }
-              btnAddon = makeBtn("Add-on (ลงแอดออนเข้าเกม)", "#2563EB") { pickAddon.launch(arrayOf("*/*")) }
-              val btnApk = makeBtn("ลงไฟล์ .APK (เลือกไฟล์เกมจากเครื่อง)", "#1E2228") {
+              tvStatusBadge = TextView(this).apply {
+                textSize = 20f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+              }
+              tvVersionInfo = TextView(this).apply {
+                textSize = 14f
+                setTextColor(Color.parseColor("#9CA3AF"))
+                setPadding(0, 0, 0, 24)
+              }
+              btnLaunch = makeBtn("LAUNCH MINECRAFT", "#22C55E") { launchGame() }
+              heroCard.addView(tvHomeAccount)
+              heroCard.addView(tvStatusBadge)
+              heroCard.addView(tvVersionInfo)
+              heroCard.addView(btnLaunch)
+              pageHome.addView(heroCard, lpBottom(18))
+
+              val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+              val qApk = makeBtn("Import APK", "#1F242D") {
                 pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
               }
-              val btnAddCustom = makeBtn("+ สร้างปุ่มลัดใน Launcher", "#1E2228") { showCreateButtonDialog() }
+              val qAddon = makeBtn("Import Add-on", "#2563EB") {
+                pickAddon.launch(arrayOf("*/*"))
+              }
+              quickRow.addView(qApk, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 8 })
+              quickRow.addView(qAddon, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 8 })
+              pageHome.addView(quickRow, lpBottom(16))
+
+              val btnAddCustom = makeBtn("+ สร้างปุ่มลัดใน Launcher", "#1F242D") { showCreateButtonDialog() }
               customBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-              val btnRefresh = makeBtn("รีเฟรชสถานะ", "#1E2228") { refreshAll() }
+              pageHome.addView(btnAddCustom, lpBottom(14))
+              pageHome.addView(customBox)
+              pages.add(pageHome)
+              root.addView(pageHome)
 
-              listOf(
-                tvAccount, btnSwitchAcc, tvStatus, tvVersion,
-                btnPlay, btnAddon, btnApk, btnAddCustom, customBox, btnRefresh
-              ).forEach { mainBox.addView(it, lpBottom(18)) }
+              // TAB 1: VERSIONS
+              pageVersions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val vCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg("#161922", 24f)
+                setPadding(32, 32, 32, 32)
+              }
+              vCard.addView(makeTitle("Version Manager"))
+              versionListBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val btnImportVer = makeBtn("+ ติดตั้งไฟล์เกม (.APK) จากในเครื่อง", "#22C55E") {
+                pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+              }
+              vCard.addView(versionListBox, lpBottom(16))
+              vCard.addView(btnImportVer)
+              pageVersions.addView(vCard)
+              pages.add(pageVersions)
+              root.addView(pageVersions)
 
-              root.addView(mainBox)
+              // TAB 2: CONTENT
+              pageContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val cCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg("#161922", 24f)
+                setPadding(32, 32, 32, 32)
+              }
+              cCard.addView(makeTitle("Content & Add-on Manager"))
+              cCard.addView(makeSub("นำเข้า Resource Pack, Behavior Pack, World และ Template เข้าตัวเกมโดยตรง"))
+              cCard.addView(makeBtn("ลง Resource / Behavior Pack (.mcpack, .mcaddon)", "#2563EB") {
+                pickAddon.launch(arrayOf("*/*"))
+              }, lpBottom(14))
+              cCard.addView(makeBtn("ลง World / Template (.mcworld, .mctemplate)", "#1F242D") {
+                pickAddon.launch(arrayOf("*/*"))
+              }, lpBottom(14))
+              cCard.addView(makeBtn("จัดการพื้นที่ / ข้อมูลแอปเกม", "#1F242D") {
+                runCatching {
+                  startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                }
+              })
+              pageContent.addView(cCard)
+              pages.add(pageContent)
+              root.addView(pageContent)
+
+              // TAB 3: ACCOUNTS
+              pageAccounts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val aCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg("#161922", 24f)
+                setPadding(32, 32, 32, 32)
+              }
+              aCard.addView(makeTitle("Accounts & Profiles"))
+              aCard.addView(makeSub("สร้างและสลับโปรไฟล์ผู้เล่นใน Launcher (กดค้างที่ชื่อเพื่อลบ)"))
+              accountListBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              aCard.addView(accountListBox, lpBottom(16))
+              aCard.addView(makeBtn("+ สร้าง Account ใหม่", "#22C55E") { showNewAccountDialog() }, lpBottom(12))
+              aCard.addView(makeBtn("เปิดหน้าบัญชี Microsoft (ทางการ)", "#1F242D") {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.minecraft.net/en-us/login")))
+              })
+              pageAccounts.addView(aCard)
+              pages.add(pageAccounts)
+              root.addView(pageAccounts)
+
+              // TAB 4: SETTINGS
+              pageSettings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              val sCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg("#161922", 24f)
+                setPadding(32, 32, 32, 32)
+              }
+              sCard.addView(makeTitle("Launcher Settings"))
+              swAutoClose = Switch(this).apply {
+                text = "ปิดหน้า Launcher อัตโนมัติหลังเปิดเกม"
+                setTextColor(Color.WHITE)
+                isChecked = prefs.getBoolean("auto_close", false)
+                setPadding(0, 12, 0, 20)
+                setOnCheckedChangeListener { _, checked ->
+                  prefs.edit().putBoolean("auto_close", checked).apply()
+                }
+              }
+              tvSysInfo = TextView(this).apply {
+                textSize = 13f
+                setTextColor(Color.parseColor("#9CA3AF"))
+                setPadding(0, 8, 0, 0)
+              }
+              sCard.addView(swAutoClose)
+              sCard.addView(tvSysInfo)
+              pageSettings.addView(sCard)
+              pages.add(pageSettings)
+              root.addView(pageSettings)
+
               setContentView(scroll)
               refreshAll()
+            }
+
+            private fun makeTitle(t: String) = TextView(this).apply {
+              text = t; textSize = 18f; setTextColor(Color.WHITE)
+              setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, 10)
+            }
+
+            private fun makeSub(t: String) = TextView(this).apply {
+              text = t; textSize = 13f; setTextColor(Color.parseColor("#9CA3AF"))
+              setPadding(0, 0, 0, 18)
+            }
+
+            private fun roundedBg(hex: String, radius: Float) = GradientDrawable().apply {
+              setColor(Color.parseColor(hex)); cornerRadius = radius
             }
 
             private fun lpBottom(dp: Int) =
@@ -221,15 +388,19 @@ jobs:
                 bottomMargin = dp
               }
 
-            private fun makeBtn(label: String, hex: String, onClick: () -> Unit): Button =
-              Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor(hex))
-                setPadding(28, 26, 28, 26)
-                isAllCaps = false
-                setOnClickListener { onClick() }
+            private fun makeBtn(label: String, hex: String, onClick: () -> Unit) = Button(this).apply {
+              text = label; setTextColor(Color.WHITE); textSize = 14f; isAllCaps = false
+              background = roundedBg(hex, 18f); setPadding(22, 24, 22, 24)
+              setOnClickListener { onClick() }
+            }
+
+            private fun switchTab(idx: Int) {
+              currentTab = idx
+              pages.forEachIndexed { i, p -> p.visibility = if (i == idx) View.VISIBLE else View.GONE }
+              tabButtons.forEachIndexed { i, b ->
+                b.background = roundedBg(if (i == idx) "#2563EB" else "#161922", 14f)
               }
+            }
 
             override fun onResume() {
               super.onResume()
@@ -246,31 +417,81 @@ jobs:
               val active = prefs.getString("active_account", null)
               if (active.isNullOrBlank()) {
                 onboardingBox.visibility = View.VISIBLE
-                mainBox.visibility = View.GONE
+                navScroll.visibility = View.GONE
+                pages.forEach { it.visibility = View.GONE }
                 return
               }
               onboardingBox.visibility = View.GONE
-              mainBox.visibility = View.VISIBLE
-              tvAccount.text = "Account: $active"
+              navScroll.visibility = View.VISIBLE
+              switchTab(currentTab)
 
+              tvHomeAccount.text = "Account: $active"
               val info = getPkgInfo()
               if (info != null) {
                 val ver = info.versionName ?: latestTarget
-                tvStatus.text = "พร้อมเข้าเล่น Minecraft (v$ver)"
-                tvStatus.setTextColor(Color.parseColor("#52A535"))
-                tvVersion.text = "เวอร์ชันที่ติดตั้ง: $ver • เวอร์ชันล่าสุดปี 2026: $latestTarget"
-                btnPlay.isEnabled = true
-                btnPlay.text = "PLAY v$ver"
-                btnAddon.isEnabled = true
+                tvStatusBadge.text = "พร้อมเข้าเล่น Minecraft (v$ver)"
+                tvStatusBadge.setTextColor(Color.parseColor("#4ADE80"))
+                tvVersionInfo.text = "เวอร์ชันที่ติดตั้ง: $ver • เวอร์ชันล่าสุดปี 2026: $latestTarget"
+                btnLaunch.isEnabled = true
+                btnLaunch.text = "PLAY v$ver"
               } else {
-                tvStatus.text = "ยังไม่ได้ติดตั้งตัวเกม"
-                tvStatus.setTextColor(Color.parseColor("#EF5350"))
-                tvVersion.text = "กดปุ่ม \"ลงไฟล์ .APK\" ด้านล่างเพื่อเลือกไฟล์ตัวเกมมาติดตั้ง"
-                btnPlay.isEnabled = false
-                btnPlay.text = "กรุณาลงไฟล์ .APK ตัวเกมก่อน"
-                btnAddon.isEnabled = false
+                tvStatusBadge.text = "ยังไม่ได้ติดตั้งตัวเกม"
+                tvStatusBadge.setTextColor(Color.parseColor("#F87171"))
+                tvVersionInfo.text = "กด \"Import APK\" เพื่อเลือกไฟล์ตัวเกมจากเครื่องมาติดตั้ง"
+                btnLaunch.isEnabled = false
+                btnLaunch.text = "กรุณาลงไฟล์ .APK ตัวเกมก่อน"
               }
+
+              renderVersions(info)
               renderCustomButtons()
+              renderAccounts(active)
+
+              val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"
+              tvSysInfo.text = "Android ${Build.VERSION.RELEASE} • สถาปัตยกรรม: $abi\nLauncher v1.4.0 (LeviLauncher Style)"
+            }
+
+            private fun renderVersions(info: PackageInfo?) {
+              versionListBox.removeAllViews()
+              val card = TextView(this).apply {
+                text = if (info != null) {
+                  "เวอร์ชันที่ติดตั้งในเครื่อง: ${info.versionName ?: latestTarget}\nแพ็กเกจ: $pkg\nสถานะ: พร้อมใช้งาน"
+                } else {
+                  "ไม่พบตัวเกมในเครื่อง\nเป้าหมายเวอร์ชันล่าสุดปี 2026: $latestTarget\nกดปุ่มด้านล่างเพื่อเลือกไฟล์ .apk"
+                }
+                textSize = 14f
+                setTextColor(Color.parseColor("#E5E7EB"))
+                background = roundedBg("#0D0F14", 16f)
+                setPadding(24, 24, 24, 24)
+              }
+              versionListBox.addView(card)
+            }
+
+            private fun renderAccounts(active: String) {
+              accountListBox.removeAllViews()
+              val saved = prefs.getStringSet("accounts", emptySet())?.toList()?.sorted() ?: emptyList()
+              saved.forEach { acc ->
+                val isCurrent = acc == active
+                val b = makeBtn(if (isCurrent) "$acc (กำลังใช้งาน)" else acc, if (isCurrent) "#1E3A8A" else "#1F242D") {
+                  prefs.edit().putString("active_account", acc).apply()
+                  refreshAll()
+                }
+                b.setOnLongClickListener {
+                  if (saved.size > 1) {
+                    AlertDialog.Builder(this)
+                      .setTitle("ลบ Account \"$acc\"?")
+                      .setPositiveButton("ลบ") { _, _ ->
+                        val next = saved.toMutableSet().apply { remove(acc) }
+                        val nextActive = if (acc == active) next.firstOrNull() else active
+                        prefs.edit().putStringSet("accounts", next).putString("active_account", nextActive).apply()
+                        refreshAll()
+                      }
+                      .setNegativeButton("ยกเลิก", null)
+                      .show()
+                  }
+                  true
+                }
+                accountListBox.addView(b, lpBottom(10))
+              }
             }
 
             private fun renderCustomButtons() {
@@ -281,14 +502,11 @@ jobs:
                 if (parts.size == 2) {
                   val label = parts[0]
                   val action = parts[1]
-                  val b = makeBtn(label, "#2D3748") {
+                  val b = makeBtn(label, "#252B36") {
                     when (action) {
                       "PLAY" -> launchGame()
                       "ADDON" -> pickAddon.launch(arrayOf("*/*"))
                       "APK" -> pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
-                      "INFO" -> runCatching {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-                      }
                     }
                   }
                   b.setOnLongClickListener {
@@ -303,15 +521,15 @@ jobs:
                       .show()
                     true
                   }
-                  customBox.addView(b, lpBottom(14))
+                  customBox.addView(b, lpBottom(12))
                 }
               }
             }
 
             private fun showCreateButtonDialog() {
               val input = EditText(this).apply { hint = "ตั้งชื่อปุ่ม (เช่น เข้าเล่นด่วน)" }
-              val actions = arrayOf("เปิดเกม (PLAY)", "ลง Add-on", "ลงไฟล์ .APK", "ตั้งค่าแอปเกม")
-              val codes = arrayOf("PLAY", "ADDON", "APK", "INFO")
+              val actions = arrayOf("เปิดเกม (PLAY)", "ลง Add-on", "ลงไฟล์ .APK")
+              val codes = arrayOf("PLAY", "ADDON", "APK")
               var selected = 0
               AlertDialog.Builder(this)
                 .setTitle("สร้างปุ่มลัดใหม่")
@@ -330,27 +548,16 @@ jobs:
                 .show()
             }
 
-            private fun showAccountDialog() {
-              val saved = prefs.getStringSet("accounts", emptySet())?.toList()?.sorted() ?: emptyList()
+            private fun showNewAccountDialog() {
               val input = EditText(this).apply { hint = "ชื่อ Account ใหม่" }
               AlertDialog.Builder(this)
-                .setTitle("สร้าง / เปลี่ยน Account")
+                .setTitle("สร้าง Account ใหม่")
                 .setView(input)
                 .setPositiveButton("สร้างและใช้งาน") { _, _ ->
                   val name = input.text.toString().trim()
                   if (name.isNotEmpty()) {
                     saveAccount(name)
                     refreshAll()
-                  }
-                }
-                .setNeutralButton("เลือก Account เดิม") { _, _ ->
-                  if (saved.isNotEmpty()) {
-                    AlertDialog.Builder(this)
-                      .setTitle("เลือก Account")
-                      .setItems(saved.toTypedArray()) { _, which ->
-                        prefs.edit().putString("active_account", saved[which]).apply()
-                        refreshAll()
-                      }.show()
                   }
                 }
                 .setNegativeButton("ยกเลิก", null)
@@ -364,8 +571,7 @@ jobs:
             } catch (_: Exception) { null }
 
             private fun installApkUri(uri: Uri) {
-              val name = getFileName(uri)
-              if (!name.endsWith(".apk", ignoreCase = true)) {
+              if (!getFileName(uri).endsWith(".apk", ignoreCase = true)) {
                 Toast.makeText(this, "กรุณาเลือกไฟล์ .apk เท่านั้น", Toast.LENGTH_SHORT).show()
                 return
               }
@@ -374,7 +580,7 @@ jobs:
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
               }
               runCatching { startActivity(intent) }.onFailure {
-                Toast.makeText(this, "เปิดติดตั้งไม่สำเร็จ กรุณาติดตั้งผ่านตัวจัดการไฟล์ของเครื่อง", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "เปิดติดตั้งไม่สำเร็จ กรุณาติดตั้งผ่านตัวจัดการไฟล์", Toast.LENGTH_LONG).show()
               }
             }
 
@@ -382,7 +588,7 @@ jobs:
               val name = getFileName(uri).lowercase()
               val allowed = listOf(".mcpack", ".mcaddon", ".mcworld", ".mctemplate")
               if (allowed.none { name.endsWith(it) }) {
-                Toast.makeText(this, "รองรับไฟล์ .mcpack, .mcaddon, .mcworld, .mctemplate", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "รองรับ .mcpack, .mcaddon, .mcworld, .mctemplate", Toast.LENGTH_LONG).show()
                 return
               }
               val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -411,8 +617,12 @@ jobs:
 
             private fun launchGame() {
               val intent = packageManager.getLaunchIntentForPackage(pkg)
-              if (intent != null) startActivity(intent)
-              else Toast.makeText(this, "ยังไม่ได้ติดตั้งตัวเกม", Toast.LENGTH_SHORT).show()
+              if (intent != null) {
+                startActivity(intent)
+                if (prefs.getBoolean("auto_close", false)) finish()
+              } else {
+                Toast.makeText(this, "ยังไม่ได้ติดตั้งตัวเกม", Toast.LENGTH_SHORT).show()
+              }
             }
           }
           EOF
