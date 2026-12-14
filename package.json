@@ -1,0 +1,20 @@
+{
+  "name": "mcbe-launcher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A lightweight Minecraft Bedrock add-on and profile launcher.",
+  "scripts": {
+    "build": "npm run check",
+    "check": "node --check www/app.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  },
+  "overrides": {
+    "tar": "^8.1.8"
+  }
+}
