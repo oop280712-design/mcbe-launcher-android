@@ -34,11 +34,11 @@ Workflow อยู่ที่ `.github/workflows/main.yml` และทำง�
 3. เมื่อ workflow สำเร็จ เปิด run นั้นและดาวน์โหลด artifact ชื่อ `mcbe-launcher-debug-apk`
 4. ไฟล์ที่ได้คือ Debug APK สำหรับติดตั้ง/ทดสอบ ไม่ใช่ APK ที่ลงนามสำหรับเผยแพร่ใน Play Store
 
-workflow ใช้ Node.js 20 และ Java 17 ติดตั้ง dependency จาก `package-lock.json` สร้าง Android platform ด้วย Capacitor แล้วรัน `assembleDebug` โดยสร้างโฟลเดอร์ `android/` ชั่วคราวใน runner
+workflow ใช้ Node.js 20 และ Java 21 ติดตั้ง dependency จาก `package-lock.json` สร้าง Android platform ด้วย Capacitor แล้วรัน `assembleDebug` โดยสร้างโฟลเดอร์ `android/` ชั่วคราวใน runner
 
 ### Build ในเครื่อง
 
-ต้องติดตั้ง Node.js 20 และ Java 17 ก่อน:
+ต้องติดตั้ง Node.js 20 และ Java 21 ก่อน:
 
 ```sh
 npm ci
