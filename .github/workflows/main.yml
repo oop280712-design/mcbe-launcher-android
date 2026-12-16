@@ -1,56 +1,63 @@
-name: Build Android APK
+name: Build Single Installable APK
 
 on:
   push:
-    branches: [main, master]
-  pull_request:
-    branches: [main, master]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: 2. Setup JDK 17 & Android SDK
+        uses: actions/setup-java@v4
         with:
-          node-version: 20
-          cache: npm
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: 3. Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
 
-      - name: Install dependencies
-        run: npm ci
+      - name: 4. Install Rust & cargo-ndk (Compile Native .so)
+        if: hashFiles('rust-core/Cargo.toml') != ''
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          "$HOME/.cargo/bin/cargo" install cargo-ndk
+          "$HOME/.cargo/bin/rustup" target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          mkdir -p app/src/main/jniLibs
+          cd rust-core
+          "$HOME/.cargo/bin/cargo" ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/src/main/jniLibs build --release
 
-      - name: Check app JavaScript
-        run: npm run check
+      - name: 5. Ensure Gradle Wrapper & Build Installable APK
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.5
+          fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Add Android platform
-        run: npx cap add android
+      - name: 6. Prepare single .apk output
+        run: |
+          mkdir -p release_apk
+          APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Error: No .apk file generated!"
+            exit 1
+          fi
+          cp "$APK_FILE" release_apk/RustTurboLauncher.apk
+          ls -lh release_apk/RustTurboLauncher.apk
 
-      - name: Sync web app to Android
-        run: npx cap sync android
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug
-
-      - name: Upload debug APK
+      - name: 7. Upload Installable .apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mcbe-launcher-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: RustTurboLauncher-APK
+          path: release_apk/RustTurboLauncher.apk
           if-no-files-found: error
+          
